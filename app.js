@@ -7,11 +7,11 @@ import * as B from './budget-core.js';
 import { renderHome, renderInsights, renderAccounts, renderSettings, ring } from './views.js';
 import { renderSheet, amountHTML, FLOWS, flowStart, flowPreview, flowReady, pickText } from './sheets.js';
 import { esc, fmt, icon, parseRefKey } from './ui.js';
-import { countUp, stagger, setCount, initScrub, bindRuler, reduced } from './motion.js';
+import { countUp, stagger, setCount, initScrub, initEdgeSwipe, bindRuler, reduced } from './motion.js';
 
 const KEY = 'budget-state-v1'; // storage key from the first version; the data inside carries its own version
 const THEME_KEY = 'budget-theme-v2'; // 'light' | 'dark' | 'system', a per-phone display choice (not budget data). Starts light.
-const APP_VERSION = '0.2.18';
+const APP_VERSION = '0.2.19';
 
 const $view = document.getElementById('view');
 const $tabs = document.getElementById('tabs');
@@ -253,6 +253,83 @@ function closeSheet(after) {
   finishClosing = once;
   el.addEventListener('animationend', (e) => { if (e.target === el) once(); });
   setTimeout(once, 450); // in case the animation event never fires
+}
+
+// Swiping from the left edge does what the button at the top left does: closes the top screen,
+// or goes to the previous step on a step screen. The screen follows the finger (see motion.js).
+let swipe = null;
+let finishSnapBack = null;
+initEdgeSwipe({
+  begin() {
+    if (closeDialog) return false;
+    finishClosing?.();
+    finishSnapBack?.();
+    const top = topSheet();
+    const el = $sheets.querySelector('.sheet:last-child');
+    if (!top || !el) return false;
+    const before = el.previousElementSibling;
+    swipe = { el, top, backdrop: before?.classList.contains('backdrop') ? before : null, under: null, view: false };
+    if (top.type === 'flow' && top.step > 0) {
+      // Show the previous step underneath, not the screen the steps were opened from.
+      const prev = { ...top, step: top.step - 1, manual: false };
+      const under = document.createElement('div');
+      under.className = 'sheet full';
+      under.style.zIndex = Number(el.style.zIndex) - 1;
+      under.inert = true;
+      under.innerHTML = renderSheet(prev, state, B.todayISO());
+      el.before(under);
+      const ruler = under.querySelector('[data-ruler]');
+      if (ruler) bindRuler(ruler, Number(prev.vals[flowStep(prev).field]) || 0, () => {});
+      swipe.under = under;
+    }
+    // The tab underneath slides back in step with the last open page.
+    swipe.view = top.type.startsWith('page-') && !ui.sheets.slice(0, -1).some((s) => s.type.startsWith('page-'));
+    el.classList.remove('enter', 'fade-in');
+    el.classList.add('swiping');
+    return true;
+  },
+  move(dx) { placeSwipe(dx / window.innerWidth, 'none'); },
+  end(goBack) {
+    const { el, top, backdrop, under } = swipe;
+    placeSwipe(goBack ? 1 : 0, '.25s var(--ease-ios)');
+    let done = false;
+    const once = () => {
+      if (done) return;
+      done = true;
+      if (goBack) {
+        finishClosing = null;
+        if (under) { top.step -= 1; top.manual = false; } else ui.sheets.pop();
+        renderSheets();
+      } else {
+        finishSnapBack = null;
+        under?.remove();
+        el.classList.remove('swiping');
+        el.style.transform = el.style.transition = '';
+        if (backdrop) backdrop.style.opacity = backdrop.style.transition = '';
+      }
+      $view.style.transform = $view.style.opacity = $view.style.transition = '';
+    };
+    if (goBack) {
+      finishClosing = once; // the next tap does not have to wait for the slide
+      for (const x of [el, backdrop]) if (x) x.style.pointerEvents = 'none';
+    } else finishSnapBack = once;
+    if (reducedMotion()) once();
+    else setTimeout(once, 260);
+  },
+});
+
+// p: 0 = the screen is in place, 1 = it has left on the right.
+function placeSwipe(p, timing) {
+  const { el, backdrop, view } = swipe;
+  const transition = timing === 'none' ? 'none' : `transform ${timing}, opacity ${timing}`;
+  el.style.transition = transition;
+  el.style.transform = `translateX(${p * 100}%)`;
+  if (backdrop) { backdrop.style.transition = transition; backdrop.style.opacity = 1 - p; }
+  if (view) {
+    $view.style.transition = transition;
+    $view.style.transform = `translateX(${-30 * (1 - p)}%)`; // matches #view.behind in styles.css
+    $view.style.opacity = 0.6 + 0.4 * p;
+  }
 }
 
 // Cards rise in one after another and their numbers count up (opening a tab, switching week/month).

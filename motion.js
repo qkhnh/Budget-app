@@ -99,6 +99,65 @@ export function initScrub(onIndex) {
   document.addEventListener('pointercancel', end);
 }
 
+// ---- Swipe from the left edge to go back ---------------------------------------------
+// Like an iPhone: press near the left side and drag right. The screen follows the finger; letting go past
+// a third of the way, or with a quick flick, goes back. Mostly vertical drags stay normal scrolling.
+
+const EDGE = 32; // how close to the left side the finger has to start, in px
+
+// begin() returns false when there is nothing to go back from; move(dx) follows the finger; end(goBack) lets go.
+export function initEdgeSwipe({ begin, move, end }) {
+  let stop = null; // cancels the swipe in progress
+  // The browser decides when the finger goes down whether a swipe may stop it from scrolling, and only
+  // waits for us if a non-passive listener is already there. The real work is in onMove below.
+  document.addEventListener('touchmove', () => {}, { passive: false });
+  document.addEventListener('touchstart', (e) => {
+    stop?.(); // a second finger cancels
+    const t = e.touches[0];
+    if (e.touches.length !== 1 || t.clientX > EDGE) return;
+    const target = e.target;
+    const x0 = t.clientX;
+    const y0 = t.clientY;
+    let active = false;
+    let dx = 0;
+    let recent = [{ t: e.timeStamp, dx: 0 }]; // the last 100ms of movement, to tell a flick from a slow drag
+    const onMove = (ev) => {
+      const m = ev.touches[0];
+      dx = m.clientX - x0;
+      const dy = m.clientY - y0;
+      if (!active) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 6) return;
+        if (dx <= Math.abs(dy) || !begin()) { off(); return; }
+        active = true;
+      }
+      if (ev.cancelable) ev.preventDefault(); // no scrolling while swiping
+      recent = recent.filter((p) => ev.timeStamp - p.t < 100);
+      recent.push({ t: ev.timeStamp, dx });
+      move(Math.max(0, dx));
+    };
+    const onEnd = (ev) => {
+      off();
+      if (!active) return;
+      const first = recent[0];
+      const last = recent.at(-1);
+      const rested = ev.timeStamp - last.t > 100; // the finger stopped before lifting: not a flick
+      const speed = rested ? 0 : (last.dx - first.dx) / Math.max(1, last.t - first.t); // px per ms
+      end(ev.type === 'touchend' && speed > -0.2 && (dx > window.innerWidth / 3 || speed > 0.3));
+    };
+    const off = () => {
+      stop = null;
+      target.removeEventListener('touchmove', onMove);
+      target.removeEventListener('touchend', onEnd);
+      target.removeEventListener('touchcancel', onEnd);
+    };
+    stop = () => { off(); if (active) end(false); };
+    // Listen on the touched element itself: it keeps getting this finger's events even if a redraw removes it.
+    target.addEventListener('touchmove', onMove, { passive: false });
+    target.addEventListener('touchend', onEnd);
+    target.addEventListener('touchcancel', onEnd);
+  }, { passive: true });
+}
+
 // ---- Ruler picker -------------------------------------------------------------------
 // A strip of ticks scrolls under a fixed needle (native momentum and snap). The value is read from scrollLeft.
 

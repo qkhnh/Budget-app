@@ -476,6 +476,9 @@ select.input { -webkit-appearance: none; appearance: none; }
   padding: 10px 16px calc(env(safe-area-inset-bottom) + 18px);
 }
 .sheet .inner { max-width: 560px; margin: 0 auto; display: grid; gap: 8px; }
+/* Holding the left side before swiping back must not start selecting text. Text boxes still can. */
+.sheet { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.sheet :is(input, select) { -webkit-user-select: auto; user-select: auto; }
 .sheet.enter { animation: rise-sheet .35s var(--ease-ios); }
 .sheet.full {
   top: 0; max-height: none; border-radius: 0; padding-top: calc(env(safe-area-inset-top) + 8px); display: flex;
@@ -604,6 +607,9 @@ select.input { -webkit-appearance: none; appearance: none; }
 .sheet.page.leaving { animation: slide-out .3s cubic-bezier(.4, 0, 1, 1) forwards; }
 .sheet.note.leaving { animation: fade-out .18s ease forwards; }
 .sheet.leaving, .backdrop.leaving { pointer-events: none; }
+/* While a finger swipes it away: a hairline marks its edge, and nothing inside scrolls. */
+.sheet.swiping { outline: 1px solid var(--hairline); overflow: hidden; }
+.sheet.swiping .ruler-pick { overflow: hidden; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
 @keyframes rise-sheet { from { transform: translateY(100%); } }
