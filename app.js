@@ -11,7 +11,7 @@ import { countUp, stagger, setCount, initScrub, bindRuler, reduced } from './mot
 
 const KEY = 'budget-state-v1'; // storage key from the first version; the data inside carries its own version
 const THEME_KEY = 'budget-theme-v2'; // 'light' | 'dark' | 'system', a per-phone display choice (not budget data). Starts light.
-const APP_VERSION = '0.2.17';
+const APP_VERSION = '0.2.18';
 
 const $view = document.getElementById('view');
 const $tabs = document.getElementById('tabs');
@@ -415,7 +415,8 @@ function pressKey(k) {
     else if ((int ?? '').length < 7) b += k;
   }
   sh.buf = b;
-  const el = $sheets.querySelector('[data-amount]');
+  // Only look in the keypad itself: buttons on the screen underneath also carry data-amount (their preset).
+  const el = $sheets.querySelector('.sheet:last-child .amount-line [data-amount]');
   if (el) el.innerHTML = amountHTML(b);
 }
 
